@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/lemonberrylabs/gcw-emulator/pkg/types"
@@ -19,7 +20,26 @@ func (r *Registry) registerSys() {
 	r.Register("sys.sleep_until", sysSleepUntil)
 }
 
-func sysGetEnv(_ context.Context, args []types.Value) (types.Value, error) {
+type executionContextKey struct{}
+
+// WithExecution returns a context identifying the running execution by its
+// full resource name, so sys.get_env reports that execution's ID as real GCW does.
+func WithExecution(ctx context.Context, executionName string) context.Context {
+	return context.WithValue(ctx, executionContextKey{}, executionName)
+}
+
+// executionID returns the last segment of the running execution's name.
+func executionID(ctx context.Context) (string, bool) {
+	name, _ := ctx.Value(executionContextKey{}).(string)
+	const marker = "/executions/"
+	i := strings.LastIndex(name, marker)
+	if i < 0 || i+len(marker) == len(name) {
+		return "", false
+	}
+	return name[i+len(marker):], true
+}
+
+func sysGetEnv(ctx context.Context, args []types.Value) (types.Value, error) {
 	if len(args) == 0 {
 		return types.Null, fmt.Errorf("sys.get_env requires a name argument")
 	}
@@ -51,6 +71,9 @@ func sysGetEnv(_ context.Context, args []types.Value) (types.Value, error) {
 	case "GOOGLE_CLOUD_WORKFLOW_REVISION_ID":
 		return types.NewString(envOrDefault("GOOGLE_CLOUD_WORKFLOW_REVISION_ID", "000001-000")), nil
 	case "GOOGLE_CLOUD_WORKFLOW_EXECUTION_ID":
+		if id, ok := executionID(ctx); ok {
+			return types.NewString(id), nil
+		}
 		return types.NewString(envOrDefault("GOOGLE_CLOUD_WORKFLOW_EXECUTION_ID", "emulator-exec-1")), nil
 	case "GOOGLE_CLOUD_WORKFLOW_EXECUTION_ATTEMPT":
 		return types.NewString(envOrDefault("GOOGLE_CLOUD_WORKFLOW_EXECUTION_ATTEMPT", "1")), nil

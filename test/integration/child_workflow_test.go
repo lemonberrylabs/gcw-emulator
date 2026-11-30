@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -304,4 +305,46 @@ main:
 	assertSucceeded(t, er)
 	assertResultContains(t, er, "state", "SUCCEEDED")
 	assertResultContains(t, er, "result_value", float64(42))
+}
+
+// TestChildWorkflow_ExecutionIDMatchesChildExecution verifies that a child run
+// reports its own execution ID, matching the name the connector returns.
+func TestChildWorkflow_ExecutionIDMatchesChildExecution(t *testing.T) {
+	childID := uniqueID("child-exec-id")
+	childYAML := `
+main:
+  steps:
+    - done:
+        return: ${sys.get_env("GOOGLE_CLOUD_WORKFLOW_EXECUTION_ID")}
+`
+	createWorkflow(t, childID, childYAML)
+	defer deleteWorkflow(t, parentPath+"/workflows/"+childID)
+
+	parentYAML := `
+main:
+  steps:
+    - run_child:
+        call: googleapis.workflowexecutions.v1.projects.locations.workflows.executions.run
+        args:
+          workflow_id: ` + childID + `
+        result: child_execution
+    - done:
+        return:
+          name: ${child_execution.name}
+          reported: ${child_execution.result}
+          parent: ${sys.get_env("GOOGLE_CLOUD_WORKFLOW_EXECUTION_ID")}
+`
+	er := deployAndRun(t, uniqueID("parent-exec-id"), parentYAML, nil)
+	assertSucceeded(t, er)
+	result, ok := er.Result.(map[string]interface{})
+	if !ok {
+		t.Fatalf("expected result to be a map, got %T: %v", er.Result, er.Result)
+	}
+	name, _ := result["name"].(string)
+	if want := name[strings.LastIndex(name, "/")+1:]; result["reported"] != want {
+		t.Errorf("child reported %v, want %q from %q", result["reported"], want, name)
+	}
+	if want := er.Name[strings.LastIndex(er.Name, "/")+1:]; result["parent"] != want {
+		t.Errorf("parent reported %v after child run, want %q", result["parent"], want)
+	}
 }

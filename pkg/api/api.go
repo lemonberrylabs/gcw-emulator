@@ -362,7 +362,7 @@ func (s *Server) runExecution(execName string, wfAST *ast.Workflow, args types.V
 	funcs.RegisterWorkflowExecution(&storeAdapter{s.store}, s.parsed, s.childExecutor())
 
 	engine := runtime.NewEngine(wfAST, funcs)
-	ctx, cancel := context.WithCancel(stdlib.WithCallbackRegistrar(context.Background(), s, execName))
+	ctx, cancel := context.WithCancel(stdlib.WithCallbackRegistrar(stdlib.WithExecution(context.Background(), execName), s, execName))
 
 	// Store engine and cancel func for cancellation
 	s.mu.Lock()

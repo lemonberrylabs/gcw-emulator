@@ -284,7 +284,7 @@ func (s *Server) runExecution(execName string, wfAST *ast.Workflow, args types.V
 	funcs.RegisterWorkflowExecution(&grpcStoreAdapter{s.store}, s.parsed, s.childExecutor())
 
 	engine := runtime.NewEngine(wfAST, funcs)
-	baseCtx := context.Background()
+	baseCtx := stdlib.WithExecution(context.Background(), execName)
 	if s.registrar != nil {
 		baseCtx = stdlib.WithCallbackRegistrar(baseCtx, s.registrar, execName)
 	}
