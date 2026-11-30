@@ -1,7 +1,9 @@
 package integration
 
 import (
+	"strings"
 	"testing"
+	"time"
 )
 
 // --- text.* functions ---
@@ -376,6 +378,33 @@ main:
 	er := deployAndRun(t, uniqueID("stdlib-sys-env"), yaml, nil)
 	assertSucceeded(t, er)
 	// Emulator should return something for this env var
+}
+
+// TestStdlib_SysGetEnvExecutionIDMatchesEachExecution verifies that, like real
+// GCW, GOOGLE_CLOUD_WORKFLOW_EXECUTION_ID is the ID of the execution that asks,
+// i.e. the last segment of the name returned when the execution was created.
+// Two overlapping executions must each see their own ID.
+func TestStdlib_SysGetEnvExecutionIDMatchesEachExecution(t *testing.T) {
+	yaml := `
+main:
+  steps:
+    - overlap:
+        call: sys.sleep
+        args:
+          seconds: 1
+    - done:
+        return: ${sys.get_env("GOOGLE_CLOUD_WORKFLOW_EXECUTION_ID")}
+`
+	wfName := createWorkflow(t, uniqueID("stdlib-sys-exec-id"), yaml)
+	defer deleteWorkflow(t, wfName)
+
+	first := startExecution(t, wfName)
+	second := startExecution(t, wfName)
+
+	for _, execName := range []string{first, second} {
+		er := waitForExecution(t, execName, 30*time.Second)
+		assertResultEquals(t, er, execName[strings.LastIndex(execName, "/")+1:])
+	}
 }
 
 // --- uuid.* functions ---
