@@ -19,6 +19,7 @@ type WorkflowStore interface {
 type WorkflowInfo struct {
 	Name       string
 	SourceCode string
+	RevisionID string
 }
 
 // ChildExecutor runs a child workflow synchronously and returns the result.
@@ -93,7 +94,7 @@ func workflowExecutionsRun(
 	// Execute the child workflow synchronously under its own execution name
 	startTime := time.Now()
 	childName := fmt.Sprintf("%s/executions/child-%d", wfInfo.Name, startTime.UnixNano())
-	result, err := executor(WithExecution(ctx, childName), wfAST, childArgs)
+	result, err := executor(WithExecution(ctx, childName, wfInfo.RevisionID), wfAST, childArgs)
 	endTime := time.Now()
 
 	// Build the execution response object matching the GCW Execution resource

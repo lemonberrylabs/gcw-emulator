@@ -1,6 +1,9 @@
 package integration
 
 import (
+	"bytes"
+	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -404,6 +407,55 @@ main:
 	for _, execName := range []string{first, second} {
 		er := waitForExecution(t, execName, 30*time.Second)
 		assertResultEquals(t, er, execName[strings.LastIndex(execName, "/")+1:])
+	}
+}
+
+// TestStdlib_SysGetEnvWorkflowAndRevisionID verifies that, like real GCW,
+// GOOGLE_CLOUD_WORKFLOW_ID and GOOGLE_CLOUD_WORKFLOW_REVISION_ID report the
+// running execution's workflow and the revision it runs, which changes when
+// the workflow is updated.
+func TestStdlib_SysGetEnvWorkflowAndRevisionID(t *testing.T) {
+	source := func(version string) string {
+		return `
+main:
+  steps:
+    - ` + version + `:
+        return:
+          workflow: ${sys.get_env("GOOGLE_CLOUD_WORKFLOW_ID")}
+          revision: ${sys.get_env("GOOGLE_CLOUD_WORKFLOW_REVISION_ID")}
+`
+	}
+	wfID := uniqueID("stdlib-sys-wf-rev")
+	wfName := createWorkflow(t, wfID, source("v1"))
+	defer deleteWorkflow(t, wfName)
+
+	check := func(er executionResult) string {
+		t.Helper()
+		assertSucceeded(t, er)
+		assertResultContains(t, er, "workflow", wfID)
+		rev, _ := er.Raw["workflowRevisionId"].(string)
+		if rev == "" {
+			t.Fatalf("execution has no workflowRevisionId: %v", er.Raw)
+		}
+		assertResultContains(t, er, "revision", rev)
+		return rev
+	}
+	firstRev := check(executeWorkflow(t, wfName, nil))
+
+	body, _ := json.Marshal(map[string]interface{}{"sourceContents": source("v2")})
+	req, _ := http.NewRequest(http.MethodPatch, apiURL(wfName), bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("update workflow: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("update workflow: status %d", resp.StatusCode)
+	}
+
+	if secondRev := check(executeWorkflow(t, wfName, nil)); secondRev == firstRev {
+		t.Errorf("revision did not change after update: %q", secondRev)
 	}
 }
 
