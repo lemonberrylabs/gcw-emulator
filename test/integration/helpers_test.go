@@ -109,6 +109,17 @@ func createWorkflow(t *testing.T, workflowID, sourceYAML string) string {
 // arguments and waits for it to complete, returning the execution result.
 func executeWorkflow(t *testing.T, workflowName string, args map[string]interface{}) executionResult {
 	t.Helper()
+	return waitForExecution(t, startExecutionWithArgs(t, workflowName, args), 30*time.Second)
+}
+
+// startExecution starts an execution without waiting and returns its name.
+func startExecution(t *testing.T, workflowName string) string {
+	t.Helper()
+	return startExecutionWithArgs(t, workflowName, nil)
+}
+
+func startExecutionWithArgs(t *testing.T, workflowName string, args map[string]interface{}) string {
+	t.Helper()
 
 	body := map[string]interface{}{}
 	if args != nil {
@@ -138,8 +149,7 @@ func executeWorkflow(t *testing.T, workflowName string, args map[string]interfac
 	if execName == "" {
 		t.Fatalf("executeWorkflow: no execution name in response: %v", exec)
 	}
-
-	return waitForExecution(t, execName, 30*time.Second)
+	return execName
 }
 
 // executeWorkflowExpectError starts an execution that is expected to fail.

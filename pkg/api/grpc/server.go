@@ -231,7 +231,7 @@ func (s *Server) CreateExecution(ctx context.Context, req *executionspb.CreateEx
 	}
 
 	// Execute asynchronously
-	go s.runExecution(exec.Name, wfAST, args)
+	go s.runExecution(exec.Name, exec.WorkflowRevisionID, wfAST, args)
 
 	return storeExecutionToProto(exec), nil
 }
@@ -285,7 +285,7 @@ func (s *Server) CancelExecution(ctx context.Context, req *executionspb.CancelEx
 
 // --- Internal helpers ---
 
-func (s *Server) runExecution(execName string, wfAST *ast.Workflow, args types.Value) {
+func (s *Server) runExecution(execName, revisionID string, wfAST *ast.Workflow, args types.Value) {
 	log.Printf("[DEBUG] Starting execution: %s", execName)
 
 	funcs := stdlib.NewRegistry()
@@ -296,7 +296,7 @@ func (s *Server) runExecution(execName string, wfAST *ast.Workflow, args types.V
 	}
 
 	engine := runtime.NewEngine(wfAST, funcs)
-	baseCtx := context.Background()
+	baseCtx := stdlib.WithExecution(context.Background(), execName, revisionID)
 	if s.registrar != nil {
 		baseCtx = stdlib.WithCallbackRegistrar(baseCtx, s.registrar, execName)
 	}
@@ -365,6 +365,7 @@ func (a *grpcStoreAdapter) FindWorkflowByID(workflowID string) (stdlib.WorkflowI
 	return stdlib.WorkflowInfo{
 		Name:       wf.Name,
 		SourceCode: wf.SourceCode,
+		RevisionID: wf.RevisionID,
 	}, nil
 }
 
