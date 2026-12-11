@@ -317,6 +317,49 @@ func TestGRPC_CreateAndPollExecution(t *testing.T) {
 	}
 }
 
+// TestGRPC_ExecutionIDMatchesCreatedExecution covers the official client path:
+// sys.get_env must report the ID from the name CreateExecution returned.
+func TestGRPC_ExecutionIDMatchesCreatedExecution(t *testing.T) {
+	wfClient := newWorkflowsClient(t)
+	exClient := newExecutionsClient(t)
+	ctx := context.Background()
+
+	wfID := uniqueID("grpc-exec-id")
+	wfName := fmt.Sprintf("%s/workflows/%s", parentPath, wfID)
+	op, err := wfClient.CreateWorkflow(ctx, &workflowspb.CreateWorkflowRequest{
+		Parent:     parentPath,
+		WorkflowId: wfID,
+		Workflow: &workflowspb.Workflow{
+			SourceCode: &workflowspb.Workflow_SourceContents{
+				SourceContents: "main:\n  steps:\n    - done:\n        return: ${sys.get_env(\"GOOGLE_CLOUD_WORKFLOW_EXECUTION_ID\")}",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkflow: %v", err)
+	}
+	if _, err := op.Wait(ctx); err != nil {
+		t.Fatalf("CreateWorkflow Wait: %v", err)
+	}
+
+	exec, err := exClient.CreateExecution(ctx, &executionspb.CreateExecutionRequest{
+		Parent:    wfName,
+		Execution: &executionspb.Execution{},
+	})
+	if err != nil {
+		t.Fatalf("CreateExecution: %v", err)
+	}
+
+	got := pollGRPCExecution(t, exClient, exec.GetName(), 10*time.Second)
+	if got.GetState() != executionspb.Execution_SUCCEEDED {
+		t.Fatalf("expected SUCCEEDED, got %v (error: %v)", got.GetState(), got.GetError())
+	}
+	want := fmt.Sprintf("%q", exec.GetName()[strings.LastIndex(exec.GetName(), "/")+1:])
+	if got.GetResult() != want {
+		t.Fatalf("execution ID: got %s, want %s", got.GetResult(), want)
+	}
+}
+
 func TestGRPC_ExecutionWithArguments(t *testing.T) {
 	wfClient := newWorkflowsClient(t)
 	exClient := newExecutionsClient(t)
