@@ -349,12 +349,12 @@ func (s *Server) createExecution(c *fiber.Ctx) error {
 	}
 
 	// Execute the workflow asynchronously
-	go s.runExecution(exec.Name, wfAST, args)
+	go s.runExecution(exec.Name, exec.WorkflowRevisionID, wfAST, args)
 
 	return c.Status(200).JSON(executionToJSON(exec))
 }
 
-func (s *Server) runExecution(execName string, wfAST *ast.Workflow, args types.Value) {
+func (s *Server) runExecution(execName, revisionID string, wfAST *ast.Workflow, args types.Value) {
 	log.Printf("[DEBUG] Starting execution: %s", execName)
 
 	funcs := stdlib.NewRegistry()
@@ -362,7 +362,7 @@ func (s *Server) runExecution(execName string, wfAST *ast.Workflow, args types.V
 	funcs.RegisterWorkflowExecution(&storeAdapter{s.store}, s.parsed, s.childExecutor())
 
 	engine := runtime.NewEngine(wfAST, funcs)
-	ctx, cancel := context.WithCancel(stdlib.WithCallbackRegistrar(stdlib.WithExecution(context.Background(), execName), s, execName))
+	ctx, cancel := context.WithCancel(stdlib.WithCallbackRegistrar(stdlib.WithExecution(context.Background(), execName, revisionID), s, execName))
 
 	// Store engine and cancel func for cancellation
 	s.mu.Lock()
@@ -425,6 +425,7 @@ func (a *storeAdapter) FindWorkflowByID(workflowID string) (stdlib.WorkflowInfo,
 	return stdlib.WorkflowInfo{
 		Name:       wf.Name,
 		SourceCode: wf.SourceCode,
+		RevisionID: wf.RevisionID,
 	}, nil
 }
 
